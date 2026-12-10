@@ -62,9 +62,9 @@ And Ensure that the Raspberry Pi is connected to the Internet before executing t
 -----------------------------------------------------------------------------------------------------
 
 ```sudo rm -rf LCD-show```<br>
-```git clone https://github.com/goodtft/LCD-show.git```<br>
-```chmod -R 755 LCD-show```<br>
-```cd LCD-show/```<br>
+```git clone https://github.com/pisti87/LCD-show-Trixie.git```<br>
+```chmod -R 755 LCD-show-Trixie```<br>
+```cd LCD-show-Trixie/```<br>
   
 3.)Step3, According to your LCD's type, excute the corresponding driver:
 ====================================================
@@ -187,9 +187,9 @@ This method only applies to the Raspberry Pi series of display screens, other di
 ### Method 1, If the driver is not installed, execute the following command (Raspberry Pi needs to connected to the Internet):
 
 sudo rm -rf LCD-show<br>
-git clone https://github.com/goodtft/LCD-show.git<br>
-chmod -R 755 LCD-show<br>
-cd LCD-show/<br>
+git clone https://github.com/pisti87/LCD-show-Trixie.git<br>
+chmod -R 755 LCD-show-Trixie<br>
+cd LCD-show-Trixie/<br>
 sudo ./XXX-show 90<br>
 
 After execution, the driver will be installed. The system will automatically restart, and the display screen will rotate 90 degrees to display and touch normally.<br>
@@ -197,7 +197,7 @@ After execution, the driver will be installed. The system will automatically res
 
 ### Method 2, If the driver is already installed, execute the following command:
 
-cd LCD-show/<br>
+cd LCD-show-Trixie/<br>
 sudo ./rotate.sh 90<br>
 
 After execution, the system will automatically restart, and the display screen will rotate 90 degrees to display and touch normally.<br>
