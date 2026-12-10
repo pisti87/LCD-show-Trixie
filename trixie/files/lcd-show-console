@@ -1,0 +1,30 @@
+#!/bin/sh
+# LCD-show: show the text consoles (tty1-tty6) on the LCD framebuffer.
+# Called by udev (/etc/udev/rules.d/90-lcd-show.rules) with the kernel name of
+# the LCD framebuffer, e.g. "fb1".
+fb="$1"
+case "$fb" in
+    fb[0-9]*) ;;
+    *) exit 0 ;;
+esac
+num=${fb#fb}
+
+if command -v con2fbmap >/dev/null 2>&1; then
+    for c in 1 2 3 4 5 6; do
+        con2fbmap "$c" "$num" 2>/dev/null
+    done
+    exit 0
+fi
+
+command -v python3 >/dev/null 2>&1 || exit 0
+python3 - "$fb" "$num" <<'EOF' 2>/dev/null
+import fcntl, struct, sys
+FBIOPUT_CON2FBMAP = 0x4610
+with open("/dev/" + sys.argv[1], "rb", 0) as f:
+    for console in range(1, 7):
+        try:
+            fcntl.ioctl(f, FBIOPUT_CON2FBMAP, struct.pack("II", console, int(sys.argv[2])))
+        except OSError:
+            pass
+EOF
+exit 0

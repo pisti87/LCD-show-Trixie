@@ -1,0 +1,54 @@
+#!/bin/sh
+# LCD-show: per-login display settings for the Wayland (labwc) desktop.
+# Started from /etc/xdg/autostart/lcd-show-session.desktop.
+# Settings come from /etc/lcd-show/session.conf (written by lcd-trixie.sh):
+#   OUTPUT       connector name, e.g. SPI-1 or HDMI-A-1
+#   REFRESH_FIX  1 = the panel driver reports a ~0.007 Hz placeholder refresh
+#                rate; give the output a real 60 Hz mode so the desktop redraws
+#   MODE         WxH to select on the output (HDMI panels without good EDID)
+#   TRANSFORM    normal|90|180|270|flipped|flipped-180 (clockwise rotation)
+
+CONF=/etc/lcd-show/session.conf
+[ -r "$CONF" ] || exit 0
+OUTPUT=""; REFRESH_FIX=0; MODE=""; TRANSFORM=""
+# shellcheck disable=SC1090
+. "$CONF"
+[ -n "$OUTPUT" ] || exit 0
+[ -n "${WAYLAND_DISPLAY:-}" ] || exit 0
+command -v wlr-randr >/dev/null 2>&1 || exit 0
+
+apply() {
+    block=$(wlr-randr 2>/dev/null | awk -v o="$OUTPUT" '
+        /^[^ \t]/ { f = ($1 == o) }
+        f')
+    [ -n "$block" ] || return 1
+
+    cur_line=$(printf '%s\n' "$block" | grep ' px,' | grep 'current' | head -n 1)
+    cur_size=$(printf '%s\n' "$cur_line" | awk '{print $1}')
+    cur_hz=$(printf '%s\n' "$cur_line" | awk '{print $3}')
+    cur_tf=$(printf '%s\n' "$block" | awk '$1 == "Transform:" {print $2}')
+
+    set --
+    if [ -n "$MODE" ] && [ "$MODE" != "$cur_size" ]; then
+        if printf '%s\n' "$block" | grep -q "^ *$MODE px,"; then
+            set -- "$@" --mode "$MODE"
+        fi
+    elif [ "$REFRESH_FIX" = 1 ] && [ -n "$cur_size" ]; then
+        if awk -v hz="$cur_hz" 'BEGIN { exit !(hz + 0 < 1) }'; then
+            set -- "$@" --custom-mode "${cur_size}@60Hz"
+        fi
+    fi
+    if [ -n "$TRANSFORM" ] && [ "$TRANSFORM" != "$cur_tf" ]; then
+        set -- "$@" --transform "$TRANSFORM"
+    fi
+    [ $# -gt 0 ] || return 0
+    wlr-randr --output "$OUTPUT" "$@"
+}
+
+# The compositor and kanshi may still be setting up outputs right after login,
+# so apply a few times; apply() does nothing once everything is in place.
+for delay in 1 2 3 5 10; do
+    sleep "$delay"
+    apply
+done
+exit 0
