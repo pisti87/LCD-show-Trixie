@@ -14,8 +14,8 @@ You run the same commands as before. On Trixie the `*-show` scripts switch to
 the new installer automatically; on Buster/Bullseye/Bookworm nothing changes.
 
 ```sh
-git clone https://github.com/pisti87/LCD-show.git
-chmod -R 755 LCD-show
+git clone https://github.com/pisti87/LCD-show-Trixie.git
+chmod -R 755 LCD-show-Trixie
 cd LCD-show/
 sudo ./LCD28-show          # or LCD24-show, LCD35-show, ...
 sudo ./rotate.sh 90        # 0, 90, 180, 270 (relative to the default, as before)
