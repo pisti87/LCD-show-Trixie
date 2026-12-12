@@ -1,6 +1,8 @@
 ### Raspberry Pi OS Trixie (Debian 13)
 On Trixie the same commands (`sudo ./LCD28-show`, `sudo ./rotate.sh 90`, `sudo ./LCD-hdmi`, ...) use the
-kernel's DRM drivers, so the panel works with the Wayland desktop. See [trixie/README.md](trixie/README.md).
+kernel's DRM drivers, so the panel works with the Wayland desktop. `sudo ./resolution.sh` sets a larger
+desktop resolution (e.g. 640x480 on a 320x240 panel) so more fits on the screen.
+See [trixie/README.md](trixie/README.md).
 
 ### Install drivers in the Ubuntu system
 https://github.com/lcdwiki/LCD-show-ubuntu
