@@ -27,6 +27,7 @@
 # Usage:
 #   sudo ./trixie/lcd-trixie.sh install <MODEL> [rotation]
 #   sudo ./trixie/lcd-trixie.sh rotate <rotation>
+#   sudo ./trixie/lcd-trixie.sh resolution [WxH|native]   (no argument: menu)
 #   sudo ./trixie/lcd-trixie.sh restore
 #   ./trixie/lcd-trixie.sh status
 #   ./trixie/lcd-trixie.sh list
@@ -34,6 +35,10 @@
 #
 # rotation works like in the old scripts: 0, 90, 180, 270 relative to the
 # default orientation of the panel (360/450 = flip, HDMI panels only).
+#
+# resolution: the desktop size, e.g. 640x480 on a 320x240 panel. The desktop
+# is laid out at that size and scaled down to the panel, so more fits on the
+# screen (text gets smaller). "native" = the panel's own pixel size.
 #
 # Environment:
 #   LCDSHOW_NO_REBOOT=1     do not reboot at the end
@@ -679,7 +684,7 @@ install_firmware() {
 }
 
 write_session() {
-    local rot=$1 out tf="" mode="" fix=0
+    local rot=$1 out tf="" mode="" fix=0 size=${DESKTOP_SIZE:-}
     out=$(output_name)
     case "$KIND" in
         ili9486) fix=1 ;;
@@ -693,7 +698,7 @@ write_session() {
             ;;
     esac
     rm -f "$SESSION_CONF" "$AUTOSTART"
-    if [ "$fix" = 0 ] && [ -z "$tf" ] && [ -z "$mode" ]; then
+    if [ "$fix" = 0 ] && [ -z "$tf" ] && [ -z "$mode" ] && [ -z "$size" ]; then
         return 0
     fi
     [ -z "$tf" ] && tf=normal
@@ -704,6 +709,7 @@ write_session() {
         echo "REFRESH_FIX=$fix"
         echo "MODE=$mode"
         echo "TRANSFORM=$tf"
+        echo "SIZE=$size"
     } > "$SESSION_CONF"
     mkdir -p "$(dirname "$AUTOSTART")"
     cat > "$AUTOSTART" <<'EOF'
@@ -785,6 +791,7 @@ apply_model() {   # rotation (effective)
         echo "ROTATION=$rot"
         echo "REPO=$REPO_DIR"
         echo "RGB=${LCDSHOW_RGB:-0}"
+        echo "RESOLUTION=${DESKTOP_SIZE:-}"
         echo "INSTALLED=$TS"
     } > "$STATE_FILE"
 }
@@ -794,6 +801,11 @@ cmd_install() {
     [ -n "$model" ] || die "usage: $0 install <MODEL> [rotation]"
     load_model "$model" || die "unknown or unsupported model '$model' (see: $0 list)"
     rot=$(effective_rotation "$rel") || die "invalid rotation '$rel' (0, 90, 180, 270; 360/450 for HDMI)"
+    DESKTOP_SIZE=""
+    if [ -n "${3:-}" ]; then
+        DESKTOP_SIZE=$(parse_size "$3") || die "invalid resolution '$3' (e.g. 640x480 or native)"
+        [ "$KIND" = fbtft ] && [ "$DESKTOP_SIZE" != native ] && die "$MODEL runs on X11; the desktop resolution cannot be changed"
+    fi
     need_root
 
     info "installing $MODEL for Raspberry Pi OS $(cat "$R/etc/debian_version" 2>/dev/null) (rotation $rot)"
@@ -826,6 +838,7 @@ cmd_rotate() {
     # shellcheck disable=SC1090
     . "$STATE_FILE"
     LCDSHOW_RGB=${LCDSHOW_RGB:-${RGB:-0}}
+    DESKTOP_SIZE=${RESOLUTION:-}
     load_model "$MODEL" || die "unknown model in $STATE_FILE"
     rot=$(effective_rotation "$rel") || die "invalid rotation '$rel'"
     need_root
@@ -833,6 +846,113 @@ cmd_rotate() {
     info "$MODEL: rotation $rel -> $rot"
     apply_model "$rot"
     finish_reboot
+}
+
+# ----------------------------------------------------------------------------
+# desktop resolution
+
+# "640x480" -> "640x480", "native"/"0" -> "native"; anything else fails
+parse_size() {
+    case "$1" in
+        native|NATIVE|0) echo native ;;
+        *)
+            local w=${1%%[xX*]*} h=${1##*[xX*]}
+            case "$w$h" in ''|*[!0-9]*) return 1 ;; esac
+            [ "$w" != "$1" ] && [ "$w" -ge 100 ] && [ "$h" -ge 100 ] \
+                && [ "$w" -le 7680 ] && [ "$h" -le 4320 ] || return 1
+            echo "${w}x${h}" ;;
+    esac
+}
+
+# Pixel size of the panel as the desktop sees it at rotation $1 ("WxH")
+panel_size() {
+    local rot=$1 w h
+    case "$KIND" in
+        dbi) w=$NATIVE_W; h=$NATIVE_H
+             if [ "$rot" = 90 ] || [ "$rot" = 270 ]; then w=$NATIVE_H; h=$NATIVE_W; fi ;;
+        ili9486) w=320; h=480
+             if [ "$rot" = 90 ] || [ "$rot" = 270 ]; then w=480; h=320; fi ;;
+        hdmi) w=$HDMI_W; h=$HDMI_H
+             if [ "$rot" = 90 ] || [ "$rot" = 270 ]; then w=$HDMI_H; h=$HDMI_W; fi ;;
+        dpi) w=$(echo "$DPI_LINE" | sed -n 's/.*hactive=\([0-9]*\).*/\1/p')
+             h=$(echo "$DPI_LINE" | sed -n 's/.*vactive=\([0-9]*\).*/\1/p')
+             if [ "$rot" = 90 ] || [ "$rot" = 270 ]; then local t=$w; w=$h; h=$t; fi ;;
+        *) return 1 ;;
+    esac
+    echo "${w}x${h}"
+}
+
+# Suggested desktop sizes for a panel: native, then 1.25x ... 2.5x (even numbers)
+size_choices() {
+    local w=${1%x*} h=${1#*x} f
+    for f in 100 125 150 200 250; do
+        echo "$(( (w * f / 100 + 1) / 2 * 2 ))x$(( (h * f / 100 + 1) / 2 * 2 ))"
+    done
+}
+
+# Apply the desktop size right away if a desktop session is running.
+apply_live() {
+    [ -z "$R" ] || return 0
+    local user=${SUDO_USER:-} uid
+    [ -n "$user" ] && [ "$user" != root ] || return 0
+    uid=$(id -u "$user" 2>/dev/null) || return 0
+    [ -S "/run/user/$uid/wayland-0" ] || return 0
+    sudo -u "$user" XDG_RUNTIME_DIR="/run/user/$uid" WAYLAND_DISPLAY=wayland-0 \
+        LCDSHOW_ONESHOT=1 /usr/local/lib/lcd-show/lcd-show-session >/dev/null 2>&1 \
+        && info "applied to the running desktop"
+}
+
+cmd_resolution() {
+    local arg=${1:-} rot phys choices c sel
+    [ -f "$STATE_FILE" ] || die "please install the LCD driver first (sudo ./LCDxx-show)"
+    # shellcheck disable=SC1090
+    . "$STATE_FILE"
+    load_model "$MODEL" || die "unknown model in $STATE_FILE"
+    LCDSHOW_RGB=${LCDSHOW_RGB:-${RGB:-0}}
+    rot=$ROTATION
+    [ "$KIND" = fbtft ] && die "$MODEL runs on X11 (fbtft); the desktop resolution cannot be changed"
+    phys=$(panel_size "$rot") || die "unknown panel size"
+    mapfile -t choices < <(size_choices "$phys")
+    local cur=${RESOLUTION:-native}
+    [ "$cur" = native ] && cur=$phys
+
+    if [ -z "$arg" ]; then
+        if command -v whiptail >/dev/null 2>&1 && [ -t 0 ]; then
+            local items=()
+            for c in "${choices[@]}"; do
+                if [ "$c" = "$phys" ]; then items+=("$c" "native (sharpest, largest text)")
+                else items+=("$c" "scaled"); fi
+            done
+            items+=("custom" "enter a size")
+            sel=$(whiptail --title "LCD-show: desktop resolution" --default-item "$cur" \
+                --menu "$MODEL panel: $phys pixels. Current desktop: $cur\nLarger = more fits on the screen, smaller text." \
+                18 64 7 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+            if [ "$sel" = custom ]; then
+                sel=$(whiptail --inputbox "Desktop size (e.g. 560x420):" 8 50 3>&1 1>&2 2>&3) || exit 0
+            fi
+            arg=$sel
+        else
+            echo "$MODEL panel: $phys pixels, current desktop: $cur"
+            echo "usage: sudo ./resolution.sh <WxH|native>, for example:"
+            for c in "${choices[@]}"; do echo "  $c"; done
+            exit 0
+        fi
+    fi
+    [ "$arg" = "$phys" ] && arg=native
+    DESKTOP_SIZE=$(parse_size "$arg") || die "invalid resolution '$arg' (e.g. 640x480 or native)"
+    need_root
+    mkdir -p "$BACKUP_DIR"
+    install_helpers
+    write_session "$rot"
+    sed -i '/^RESOLUTION=/d' "$STATE_FILE"
+    echo "RESOLUTION=$DESKTOP_SIZE" >> "$STATE_FILE"
+    if [ "$DESKTOP_SIZE" = native ]; then
+        info "$MODEL: desktop resolution $phys (native)"
+    else
+        info "$MODEL: desktop resolution $DESKTOP_SIZE on a $phys panel"
+    fi
+    apply_live
+    info "it is applied at every login (no reboot needed if it was applied now)"
 }
 
 # Back to plain HDMI. Also cleans up after the old LCD-show scripts, so this
@@ -906,6 +1026,7 @@ finish_reboot() {
 case "${1:-}" in
     install) shift; cmd_install "$@" ;;
     rotate)  shift; cmd_rotate "$@" ;;
+    resolution) shift; cmd_resolution "$@" ;;
     restore) cmd_restore ;;
     status)  cmd_status ;;
     list)    echo "$ALL_MODELS" | tr -s " \n" " "; echo ;;

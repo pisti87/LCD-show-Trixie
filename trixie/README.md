@@ -16,11 +16,35 @@ the new installer automatically; on Buster/Bullseye/Bookworm nothing changes.
 ```sh
 git clone https://github.com/pisti87/LCD-show-Trixie.git
 chmod -R 755 LCD-show-Trixie
-cd LCD-show/
+cd LCD-show-Trixie/
 sudo ./LCD28-show          # or LCD24-show, LCD35-show, ...
 sudo ./rotate.sh 90        # 0, 90, 180, 270 (relative to the default, as before)
+sudo ./resolution.sh       # desktop resolution (menu), see below
 sudo ./LCD-hdmi            # back to HDMI
 ```
+
+## Desktop resolution
+
+A 2.8" panel has 320×240 pixels, and many windows do not fit on it. Like on a
+desktop PC you can pick a larger desktop resolution; the desktop is laid out at
+that size and scaled down to the panel, so more fits on the screen and text
+gets smaller:
+
+```sh
+sudo ./resolution.sh            # menu with suitable sizes for your panel
+sudo ./resolution.sh 640x480    # or any size, e.g. 480x360, 800x600
+sudo ./resolution.sh native     # back to the panel's own pixels (sharpest)
+sudo ./LCD28-show 0 640x480     # or choose it already when installing
+```
+
+Suggested sizes are the panel size ×1, ×1.25, ×1.5, ×2 and ×2.5, e.g.
+320×240, 400×300, 480×360, 640×480, 800×600 for LCD24/28/32 and 480×320,
+600×400, 720×480, 960×640, 1200×800 for LCD35/MHS35. Portrait or landscape
+does not matter: the size follows the rotation. The setting is applied
+immediately if the desktop is running and at every login, and touch input
+follows it automatically. It works for all panels on the Wayland desktop; the
+panels that run on X11 (MHS24, MHS32, MHS35B, MHS35IPS, MHS40, MIS35) keep
+their native size.
 
 The installer also repairs what older LCD-show runs did to a Trixie system:
 the `startx` stub in `~/.bash_profile`, console autologin instead of the
